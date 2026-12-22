@@ -1,0 +1,15 @@
+{
+  "name": "ai-space-canvas",
+  "version": "2.0.0",
+  "private": true,
+  "description": "GitHub Copilot canvas for AI Space.",
+  "type": "module",
+  "main": "extension.mjs",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check extension.mjs && node --check lib/ai-space.mjs && node --check lib/canvas.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

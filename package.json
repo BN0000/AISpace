@@ -1,0 +1,39 @@
+{
+  "name": "ai-space",
+  "version": "1.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "bin": {
+    "aispace": "bin/aispace.mjs"
+  },
+  "scripts": {
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "cd server && npm run dev",
+    "dev:client": "cd client && npm run dev",
+    "build": "cd client && npm run build && cd ../server && npm run build",
+    "test": "cd server && npm test && cd ../client && npm test",
+    "test:plugin": "node scripts/validate-copilot-plugin.mjs && npm --prefix copilot-plugin/extensions/ai-space test",
+    "test:review-ui": "npm run build && cd server && node_modules/.bin/tsx test/session-reviews-ui.integration.test.ts",
+    "test:subagent-ui": "npm run build && cd server && node_modules/.bin/tsx test/subagent-canvas-ui.integration.test.ts",
+    "test:messaging-ui": "npm run build && cd server && node_modules/.bin/tsx test/messaging-ui.integration.test.ts",
+    "test:mute-ui": "npm run build && cd server && node_modules/.bin/tsx test/mute-notifications-ui.integration.test.ts",
+    "test:hub-pages-ui": "npm run build && cd server && node_modules/.bin/tsx test/hub-chat-pages-ui.integration.test.ts",
+    "test:machines-ui": "npm run build && cd server && node_modules/.bin/tsx test/machines-ui.integration.test.ts",
+    "test:scheduled-ui": "npm run build && cd server && node_modules/.bin/tsx test/scheduled-agents-ui.integration.test.ts",
+    "test:todos-ui": "npm run build && cd server && node_modules/.bin/tsx test/todos-ui.integration.test.ts",
+    "test:releases-ui": "npm run build && cd server && node_modules/.bin/tsx test/releases-ui.integration.test.ts",
+    "test:hub-ui": "npm run build && cd server && node_modules/.bin/tsx test/hubs-ui.integration.test.ts",
+    "test:team-ui": "npm run build && cd server && node_modules/.bin/tsx test/teams-ui.integration.test.ts",
+    "test:team-instructions-ui": "npm run build && cd server && node_modules/.bin/tsx test/team-member-instructions-ui.integration.test.ts",
+    "test:timeline-ui": "npm run build && cd server && node_modules/.bin/tsx test/context-timeline-ui.integration.test.ts",
+    "start": "cd server && npm start",
+    "package": "node scripts/package-aispace.mjs",
+    "test:package": "node scripts/test-aispace-package.mjs",
+    "screenshots:seed": "server/node_modules/.bin/tsx scripts/screenshots/seed-demo.ts",
+    "screenshots:capture": "server/node_modules/.bin/tsx scripts/screenshots/capture-ui.ts",
+    "screenshots:harness": "npm run build && npm run screenshots:seed && npm run screenshots:capture"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

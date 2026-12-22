@@ -1,0 +1,9 @@
+node_modules
+dist/
+*.db
+.DS_Store
+cli-manager.db*
+*.tsbuildinfo
+
+.screenshot-harness/
+release/

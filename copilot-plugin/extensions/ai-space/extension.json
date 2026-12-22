@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "ai-space",
+      "displayName": "AI Space",
+      "description": "Show the AI Space map of sessions in the side pane and work with its sessions: read and send chat messages, fork, or open a terminal.",
+      "icon": "assets/ai-space.png",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Optional AI Space session ID to focus. Defaults to the session linked to this Copilot conversation."
+          }
+        },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "get_state",
+          "description": "List AI Space spaces, sessions (id, name, status, space) and links between sessions, plus which session is this Copilot conversation.",
+          "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+          "name": "read_chat",
+          "description": "Read the latest chat messages of an AI Space session and whether a new message can be delivered.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "sessionId": { "type": "string", "description": "AI Space session ID. Defaults to this conversation's session." },
+              "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "How many recent messages to return (default 10)." }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "send_message",
+          "description": "Send a chat message (a prompt) to another AI Space session. It goes to its open terminal, or AI Space runs it in the background.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "sessionId": { "type": "string", "description": "AI Space session ID to message." },
+              "prompt": { "type": "string", "description": "The message to send." }
+            },
+            "required": ["sessionId", "prompt"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "fork_session",
+          "description": "Fork an AI Space session into a new session on the map. Optionally keep history only up to a turn.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "sessionId": { "type": "string", "description": "AI Space session ID to fork. Defaults to this conversation's session." },
+              "maxTurnIndex": { "type": "integer", "minimum": -1, "description": "Optional last conversation turn to keep." }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "open_terminal",
+          "description": "Open or focus the terminal of an AI Space session on this computer.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "sessionId": { "type": "string", "description": "AI Space session ID." }
+            },
+            "required": ["sessionId"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "open_in_copilot",
+          "description": "Open an AI Space session's conversation in the GitHub Copilot app.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "sessionId": { "type": "string", "description": "AI Space session ID." }
+            },
+            "required": ["sessionId"],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  ]
+}

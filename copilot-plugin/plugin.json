@@ -1,0 +1,16 @@
+{
+  "name": "ai-space",
+  "description": "See your AI Space map in the GitHub Copilot side pane, and let Copilot read, message, and fork AI Space sessions.",
+  "version": "2.0.0",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "AI Space"
+  },
+  "keywords": [
+    "ai-space",
+    "copilot-canvas",
+    "session-management"
+  ],
+  "extensions": "extensions/",
+  "logo": "assets/ai-space.svg"
+}
