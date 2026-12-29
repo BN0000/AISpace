@@ -128,10 +128,68 @@ check('darwin launch sanitizes the Terminal title before AppleScript insertion',
   !macScript.includes('window 1') &&
   !macScript.includes('Mac "Session"'));
 
+// Linux: a desktop terminal runs the CLI as an argument vector, so a prompt
+// with shell syntax stays one unexpanded argument.
+const linuxBin = fs.mkdtempSync(path.join(OUT, 'linux-bin-'));
+for (const name of ['gnome-terminal', 'xfce4-terminal', 'copilot']) {
+  fs.writeFileSync(path.join(linuxBin, name), '', { mode: 0o755 });
+}
+const linuxPrompt = '--help $(touch injected) "quoted"';
+const linuxLaunch = buildNativeTerminalLaunch({
+  platform: 'linux',
+  sessionId: 'session-1',
+  launchToken: 'ignored-on-linux',
+  sessionName: 'Linux Session',
+  workspaceDir: '/home/me/Work Space',
+  copilotArgs: buildCopilotLaunchArgs('agent-coder', null, {
+    mode: 'workspace_tools',
+    noAskUser: false,
+  }, [], linuxPrompt),
+  copilotCommand: 'copilot',
+  env: { PATH: linuxBin, XDG_CURRENT_DESKTOP: 'X-Cinnamon' },
+});
+check('linux launch uses GNOME Terminal attached, in the workspace, titled',
+  linuxLaunch.executable === path.join(linuxBin, 'gnome-terminal') &&
+  JSON.stringify(linuxLaunch.args.slice(0, 4)) === JSON.stringify([
+    '--wait',
+    '--working-directory=/home/me/Work Space',
+    '--title=Linux Session',
+    '--',
+  ]) &&
+  linuxLaunch.args[4] === path.join(linuxBin, 'copilot'));
+check('linux launch passes the prompt as one unexpanded argument',
+  linuxLaunch.args.at(-1) === linuxPrompt &&
+  linuxLaunch.args.at(-2) === '-i');
+const linuxPreferred = buildNativeTerminalLaunch({
+  platform: 'linux',
+  sessionId: 'session-1',
+  launchToken: 'ignored-on-linux',
+  sessionName: 'Linux Session',
+  workspaceDir: '/work',
+  copilotArgs: [],
+  copilotCommand: 'copilot',
+  env: { PATH: linuxBin, TERMINAL: 'xfce4-terminal' },
+});
+check('linux launch honours a known $TERMINAL',
+  linuxPreferred.executable === path.join(linuxBin, 'xfce4-terminal') &&
+  linuxPreferred.args.includes('--disable-server'));
+const linuxTerminalRejected = buildNativeTerminalLaunch({
+  platform: 'linux',
+  sessionId: 'session-1',
+  launchToken: 'ignored-on-linux',
+  sessionName: 'Linux Session',
+  workspaceDir: '/work',
+  copilotArgs: [],
+  copilotCommand: 'copilot',
+  env: { PATH: linuxBin, TERMINAL: 'gnome-terminal; touch injected' },
+});
+check('linux launch ignores a $TERMINAL with shell syntax',
+  linuxTerminalRejected.executable === path.join(linuxBin, 'gnome-terminal'));
+
 let unsupported = '';
 try {
   buildNativeTerminalLaunch({
-    platform: 'linux',
+    platform: 'freebsd',
     sessionId: 'session-1',
     launchToken: 'launch-token',
     sessionName: 'Linux Session',
@@ -143,7 +201,7 @@ try {
   unsupported = error instanceof Error ? error.message : String(error);
 }
 check('unsupported terminal platforms fail explicitly',
-  unsupported.includes('macOS and Windows'));
+  unsupported.includes('macOS, Windows and Linux'));
 
 closeDb();
 fs.rmSync(DB_PATH, { force: true });

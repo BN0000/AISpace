@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { PermissionMode } from '../nodes/sessions/terminal-status';
+import { buildLinuxTerminalCommand, linuxProcessStart } from '../nodes/sessions/linux-terminal';
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
@@ -36,39 +37,14 @@ export function codexArgs(id: string | null, mode: PermissionMode, dirs: string[
   return args;
 }
 
-function executable(name: string) {
-  for (const dir of (process.env.PATH ?? '').split(':').filter(p => path.isAbsolute(p))) {
-    const file = path.join(dir, name);
-    try { fs.accessSync(file, fs.constants.X_OK); return file; } catch { /* next directory */ }
-  }
-  return null;
-}
-
 // Each terminal must stay attached until the child exits. Never interpolate a prompt into shell code.
 export function linuxCodexCommand(cwd: string, args: string[]) {
-  const cli = executable('codex');
-  if (!cli) throw new Error('Codex CLI is missing from AI Space’s PATH.');
-  const terminals: Record<string, string[]> = {
-    'gnome-terminal': ['--wait', '--'],
-    'xfce4-terminal': ['--disable-server', '-x'],
-    'mate-terminal': ['--disable-factory', '-x'],
-    konsole: ['--nofork', '-e'],
-    xterm: ['-e'],
-  };
-  const desktop = process.env.XDG_CURRENT_DESKTOP ?? '';
-  const preferred = /xfce/i.test(desktop) ? 'xfce4-terminal' : /mate/i.test(desktop) ? 'mate-terminal'
-    : /kde/i.test(desktop) ? 'konsole' : 'gnome-terminal';
-  for (const name of [preferred, ...Object.keys(terminals)]) {
-    const file = executable(name);
-    if (file) return { file, args: [...terminals[name], cli, '-C', cwd, ...args] };
-  }
-  throw new Error('Install GNOME Terminal, Xfce Terminal, MATE Terminal, Konsole or xterm.');
+  const command = buildLinuxTerminalCommand({
+    cwd,
+    executable: 'codex',
+    args: ['-C', cwd, ...args],
+  });
+  return { file: command.file, args: command.args };
 }
 
-export function linuxStart(pid: number | null) {
-  if (!pid) return null;
-  try {
-    const stat = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] || null;
-  } catch { return null; }
-}
+export const linuxStart = linuxProcessStart;

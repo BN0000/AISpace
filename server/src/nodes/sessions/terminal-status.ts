@@ -16,6 +16,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { buildLinuxTerminalCommand } from './linux-terminal';
 
 const SHELL_PROCESSES = new Set([
   'login', 'zsh', '-zsh', 'bash', '-bash', 'sh', '-sh',
@@ -445,6 +446,10 @@ export interface NativeTerminalLaunchOptions {
   workspaceDir: string;
   copilotArgs: readonly string[];
   copilotCommand: string;
+  /** CLI to run inside the terminal; defaults to Copilot. */
+  executable?: 'copilot' | 'claude';
+  /** Environment used to detect a Linux terminal; defaults to the process env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /** Build the AppleScript used to launch and identify one exact Terminal session. */
@@ -514,7 +519,17 @@ export function buildNativeTerminalLaunch(
       )],
     };
   }
-  throw new Error('Managed terminal launch is supported only on macOS and Windows.');
+  if (options.platform === 'linux') {
+    const command = buildLinuxTerminalCommand({
+      title: options.sessionName,
+      cwd: options.workspaceDir,
+      executable: options.executable ?? 'copilot',
+      args: options.copilotArgs,
+      env: options.env,
+    });
+    return { executable: command.file, args: command.args };
+  }
+  throw new Error('Managed terminal launch is supported only on macOS, Windows and Linux.');
 }
 
 export interface WindowsRuntimeProcessIdentity {

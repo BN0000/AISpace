@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import { codexArgs, codexThread, linuxCodexCommand, linuxStart } from './cli/codex';
+import { buildLinuxTerminalCommand } from './nodes/sessions/linux-terminal';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -671,9 +672,14 @@ async function waitForWindowsRuntimeIdentity(
 }
 
 async function stopManagedTerminal(session: SessionWithAgents): Promise<void> {
-  if (process.platform === 'linux' && session.cli === 'codex') {
+  if (process.platform === 'linux') {
+    // The tracked process is the terminal client; killing it does not
+    // reliably close the window (GNOME Terminal's client only waits), so
+    // never pretend the runtime stopped while that terminal is still open.
     if (session.terminal_process_started_at && linuxStart(session.terminal_process_id) === session.terminal_process_started_at) {
-      throw new Error('Exit Codex in its terminal before closing this session.');
+      throw new Error(session.cli === 'codex'
+        ? 'Exit Codex in its terminal before closing this session.'
+        : 'Close this session\'s terminal window before closing the session.');
     }
     return;
   }
@@ -4177,10 +4183,46 @@ function openSessionTerminal(sessionId: string, rawPrompt: unknown, res: any) {
     return;
   }
 
+  if (process.platform === 'linux') {
+    if (session.copilot_app_managed === 1) {
+      return res.status(409).json({
+        error: 'Copilot App sessions are not managed terminal sessions',
+        detail: 'Open this conversation in GitHub Copilot instead.',
+      });
+    }
+    if (session.terminal_runtime_state === 'starting') {
+      return res.status(202).json({ ok: true, action: 'starting' });
+    }
+    if (hasManagedTerminalRuntime(session)) {
+      // No portable way to focus another emulator's window; the tracked
+      // terminal process identity says whether it is still open.
+      if (session.terminal_process_started_at
+        && linuxStart(session.terminal_process_id) === session.terminal_process_started_at) {
+        return res.status(409).json({
+          error: 'This session is already open in a terminal. Switch to its window.',
+        });
+      }
+      // The tracked terminal is gone but its close was never observed
+      // (for example the server restarted); detach it and launch fresh.
+      const detached = markSessionTerminalClosed(session.id, session.terminal_launch_generation);
+      if (detached) broadcast({ type: 'session:updated', session: detached });
+    }
+    if (session.copilot_session_id && sessionCli(session) === 'copilot'
+      && isSessionLive(session.copilot_session_id)) {
+      return res.status(409).json({
+        error: 'Copilot session is already live outside a managed terminal',
+        detail: 'Stop or focus that runtime manually before starting a new managed terminal.',
+      });
+    }
+    spawnNewTerminal(sessionId, sessionName, res, firstPrompt);
+    return;
+  }
+
   if (process.platform !== 'darwin') {
     return res.status(501).json({
       error: 'Terminal launch is not supported on this platform',
-      detail: 'Supported terminals are Terminal.app on macOS and Windows Terminal on Windows.',
+      detail: 'Supported terminals are Terminal.app on macOS, Windows Terminal on Windows, '
+        + 'and GNOME Terminal, Xfce Terminal, MATE Terminal, Konsole or xterm on Linux.',
     });
   }
   if (session.copilot_app_managed === 1) {
@@ -4327,7 +4369,7 @@ function openTerminalOnMachine(session: SessionWithAgents, rawPrompt: unknown, r
 if (process.platform === 'linux') {
   const recovered = db.prepare(`SELECT id, terminal_launch_generation AS generation,
     terminal_process_id AS pid, terminal_process_started_at AS stamp
-    FROM sessions WHERE cli = 'codex' AND terminal_runtime_state != 'inactive'`).all() as {
+    FROM sessions WHERE terminal_runtime_state != 'inactive'`).all() as {
       id: string; generation: number; pid: number | null; stamp: string | null;
     }[];
   for (const row of recovered) {
@@ -4449,6 +4491,12 @@ function spawnNewTerminal(sessionId: string, sessionName: string, res: any, firs
         launchPermissions, res, 'claude');
       return;
     }
+    if (process.platform === 'linux') {
+      spawnLinuxTerminal(sessionId, sessionName, workspaceDir, 'claude',
+        buildClaudeLaunchArgs({ ...claudeOptions, initialPrompt: firstPrompt }),
+        launchPermissions, res);
+      return;
+    }
     spawnMacTerminal(sessionId, sessionName, workspaceDir,
       buildClaudeLaunchCommand({ ...claudeOptions, initialPrompt: firstPrompt }), launchPermissions, res);
     return;
@@ -4470,25 +4518,40 @@ function spawnNewTerminal(sessionId: string, sessionName: string, res: any, firs
     newConversation: !!copilotSessionId && UUID_PATTERN.test(copilotSessionId)
       && !isCopilotConversationSaved(copilotSessionId),
   };
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {
     const copilotArgs = buildCopilotLaunchArgs(
       agentSlug,
       copilotSessionId,
       launchPermissions,
       plugins.dirs,
-      // Windows Terminal takes one command line, so keep the prompt on one line.
-      firstPrompt?.replace(/\s*[\r\n]+\s*/g, ' '),
+      // Windows Terminal takes one command line, so keep the prompt on one
+      // line there; a Linux terminal receives the prompt as one argument.
+      process.platform === 'win32'
+        ? firstPrompt?.replace(/\s*[\r\n]+\s*/g, ' ')
+        : firstPrompt,
       copilotModelArgs(session),
       copilotOptions
     );
-    spawnWindowsTerminal(
-      sessionId,
-      sessionName,
-      workspaceDir,
-      copilotArgs,
-      launchPermissions,
-      res
-    );
+    if (process.platform === 'win32') {
+      spawnWindowsTerminal(
+        sessionId,
+        sessionName,
+        workspaceDir,
+        copilotArgs,
+        launchPermissions,
+        res
+      );
+    } else {
+      spawnLinuxTerminal(
+        sessionId,
+        sessionName,
+        workspaceDir,
+        'copilot',
+        copilotArgs,
+        launchPermissions,
+        res
+      );
+    }
     return;
   }
 
@@ -4583,6 +4646,100 @@ function focusWindowsTerminal(runtimeId: string, res: any) {
       });
     }
     res.json({ ok: true, action: 'focused' });
+  });
+}
+
+/**
+ * Open a session in a Linux desktop terminal.
+ *
+ * The terminal client process is the tracked runtime identity: the
+ * emulators we launch stay attached until their window closes, so its exit
+ * detaches the session, and its pid + /proc start stamp prove a later
+ * "already open" or termination check is about this exact launch.
+ */
+function spawnLinuxTerminal(
+  sessionId: string,
+  sessionName: string,
+  workspaceDir: string,
+  executable: 'copilot' | 'claude',
+  cliArgs: string[],
+  launchPermissions: { mode: PermissionMode; noAskUser: boolean; pluginKeys: string[] },
+  res: any
+) {
+  let command;
+  try {
+    command = buildLinuxTerminalCommand({
+      title: sessionName,
+      cwd: workspaceDir,
+      executable,
+      args: cliArgs,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      error: 'Failed to open terminal',
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+
+  const started = markSessionTerminalStarted(
+    sessionId,
+    {
+      permissionMode: launchPermissions.mode,
+      noAskUser: launchPermissions.noAskUser,
+      pluginKeys: launchPermissions.pluginKeys,
+    }
+  );
+  if (!started) return res.status(404).json({ error: 'Session not found' });
+  const generation = started.terminal_launch_generation;
+  broadcast({ type: 'session:updated', session: started });
+
+  const child = spawn(command.file, command.args, {
+    cwd: workspaceDir,
+    env: process.env,
+    stdio: 'ignore',
+  });
+  child.unref();
+  // A terminal client can spawn successfully and then fail to reach the
+  // desktop, so give it a short grace period before reporting success.
+  const opened = setTimeout(() => {
+    if (!res.headersSent) res.json({ ok: true, action: 'opened' });
+  }, 250);
+  child.once('spawn', () => {
+    const stamp = linuxStart(child.pid ?? null);
+    if (child.pid && stamp) {
+      recordSessionTerminalProcess(sessionId, generation, {
+        processId: child.pid,
+        startedAt: stamp,
+      });
+    }
+    const updated = markSessionTerminalObserved(sessionId, generation, 'waiting');
+    if (updated) broadcast({ type: 'session:updated', session: updated });
+    console.log(`[terminal] Opened ${command.terminal} for session ${sessionId}`);
+  });
+  child.once('error', (error) => {
+    clearTimeout(opened);
+    console.error('[terminal] Failed to open Linux terminal:', error.message);
+    const failed = markSessionTerminalClosed(sessionId, generation);
+    if (failed) broadcast({ type: 'session:updated', session: failed });
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to open terminal', detail: error.message });
+    }
+  });
+  child.once('close', (code) => {
+    clearTimeout(opened);
+    if (!res.headersSent) {
+      if (code === 0) {
+        res.json({ ok: true, action: 'opened' });
+      } else {
+        res.status(500).json({
+          error: 'Failed to open terminal',
+          detail: 'Check that a Linux desktop session is running and the terminal application works.',
+        });
+      }
+    }
+    if (code) console.warn(`[terminal] Linux terminal for session ${sessionId} exited with code`, code);
+    const closed = markSessionTerminalClosed(sessionId, generation);
+    if (closed) broadcast({ type: 'session:updated', session: closed });
   });
 }
 

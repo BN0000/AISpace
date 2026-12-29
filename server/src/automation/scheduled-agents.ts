@@ -790,7 +790,25 @@ export type DesktopNotifier = (title: string, body: string) => Promise<void>;
 export type WebhookPoster = (url: string, payload: unknown) => Promise<void>;
 
 export const notifyDesktop: DesktopNotifier = (title, body) => new Promise((resolve, reject) => {
-  if (process.platform !== 'darwin') return reject(new Error('Desktop notifications work on macOS only.'));
+  if (process.platform === 'linux') {
+    // libnotify parses simple markup in the body, so show the text literally.
+    const literal = (text: string) => text
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    execFile('notify-send', [
+      '--app-name=AI Space', '--',
+      literal(title.slice(0, 120)), literal(body.slice(0, 300)),
+    ], { timeout: 10_000 }, (error) => {
+      if (!error) return resolve();
+      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      reject(missing
+        ? new Error('Desktop notifications need notify-send (libnotify) on PATH.')
+        : error);
+    });
+    return;
+  }
+  if (process.platform !== 'darwin') {
+    return reject(new Error('Desktop notifications work on macOS and Linux only.'));
+  }
   execOsascript([
     '-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run',
     title.slice(0, 120), body.slice(0, 300),
@@ -1269,7 +1287,7 @@ function publicSettings() {
   return {
     teamsWebhook: maskUrl(settings.teamsWebhookUrl),
     emailWebhook: maskUrl(settings.emailWebhookUrl),
-    desktopSupported: process.platform === 'darwin',
+    desktopSupported: process.platform === 'darwin' || process.platform === 'linux',
   };
 }
 

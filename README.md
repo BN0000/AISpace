@@ -56,7 +56,9 @@ The full feature guide is in [docs/guide.md](docs/guide.md).
   - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`): runs in a terminal on
     this computer. Background runs (agent flows, scheduled agents, workers, auto-replies
     to messages) and remote machines need Copilot CLI for now.
-- macOS (Terminal.app) or Windows (Windows Terminal) to open session terminals
+- macOS (Terminal.app), Windows (Windows Terminal), or Linux (GNOME Terminal,
+  Xfce Terminal, MATE Terminal, Konsole or xterm; desktop notifications use
+  `notify-send`) to open session terminals
 
 ## Quick start
 

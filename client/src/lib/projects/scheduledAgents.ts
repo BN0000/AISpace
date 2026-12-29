@@ -127,7 +127,7 @@ export const NOTIFY_OPTIONS: { value: NotifyMode; label: string; hint: string }[
 ];
 
 export const CHANNEL_OPTIONS: { value: DeliveryChannel; label: string }[] = [
-  { value: 'desktop', label: 'Mac notification' },
+  { value: 'desktop', label: 'Desktop notification' },
   { value: 'teams', label: 'Teams' },
   { value: 'email', label: 'Email' },
 ];

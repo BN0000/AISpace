@@ -20,6 +20,7 @@ const home = path.join(root, 'home');
 const bin = path.join(root, 'bin');
 const dbPath = path.join(root, 'test.db');
 const terminalLog = path.join(root, 'terminal.log');
+const notifyLog = path.join(root, 'notify.log');
 const launchLog = path.join(root, 'wakes.jsonl');
 const baseFile = path.join(root, 'base-url');
 const capability = 'todos-test-capability-0000000000000000001';
@@ -54,7 +55,24 @@ fs.writeFileSync(path.join(bin, 'osascript'), [
   '',
 ].join('\n'));
 fs.chmodSync(path.join(bin, 'osascript'), 0o755);
+// On Linux, desktop alerts go through notify-send and terminals through a
+// desktop emulator; record both the same way. The terminal mock stays open
+// like a real window, so a follow-up to its session queues as a message.
+fs.writeFileSync(path.join(bin, 'notify-send'), [
+  '#!/bin/sh',
+  `printf '%s\\n---\\n' "$*" >> ${JSON.stringify(notifyLog)}`,
+  '',
+].join('\n'));
+fs.chmodSync(path.join(bin, 'notify-send'), 0o755);
+fs.writeFileSync(path.join(bin, 'gnome-terminal'), [
+  '#!/bin/sh',
+  `printf '%s\\n---\\n' "$*" >> ${JSON.stringify(terminalLog)}`,
+  'sleep 30',
+  '',
+].join('\n'));
+fs.chmodSync(path.join(bin, 'gnome-terminal'), 0o755);
 fs.writeFileSync(terminalLog, '');
+fs.writeFileSync(notifyLog, '');
 fs.writeFileSync(launchLog, '');
 let child: ChildProcess | undefined;
 let base = '';
@@ -72,6 +90,7 @@ async function start() {
       CLI_MANAGER_SESSION_STATE_DIR: path.join(home, '.copilot', 'session-state'),
       COPILOT_APP_DB_PATH: path.join(home, '.copilot', 'data.db'),
       COPILOT_SESSION_STORE_PATH: path.join(home, '.copilot', 'session-store.db'),
+      TERMINAL: 'gnome-terminal',
       PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
       MESSAGING_TEST_LAUNCH_LOG: launchLog,
       MESSAGING_TEST_BASE_FILE: baseFile,
@@ -167,7 +186,10 @@ async function main() {
   }, 40_000);
   assert.ok(fired.firedAt);
   assert.equal((await find(later.id))!.firedAt, null);
-  await until('desktop alert', async () => /display notification.*To-do: Check the PR/s.test(fs.readFileSync(terminalLog, 'utf8')));
+  await until('desktop alert', async () => process.platform === 'linux'
+    ? fs.readFileSync(notifyLog, 'utf8').includes('--app-name=AI Space')
+      && fs.readFileSync(notifyLog, 'utf8').includes('To-do: Check the PR')
+    : /display notification.*To-do: Check the PR/s.test(fs.readFileSync(terminalLog, 'utf8')));
 
   // Moving the time re-arms it; ticking it off and back works.
   const rearmed = await request<Todo>(`/api/todos/${reminder.id}`, 'PATCH', { dueAt: new Date(Date.now() + 3_600_000).toISOString() });
@@ -206,9 +228,12 @@ async function main() {
   assert.equal(created!.permission_mode, 'workspace_tools');
   // The new session is linked to the conversation its terminal starts.
   assert.match(created!.copilot_session_id ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-  // The prompt reaches the shell intact: ANSI-C quoted, nothing expanded.
+  // The prompt reaches the terminal intact: ANSI-C quoted for a macOS shell,
+  // and as one unexpanded argument on Linux, where no shell interprets it.
   assert.ok(launches().at(-1)!.includes(`copilot --session-id=${created!.copilot_session_id} `
-    + "--allow-all-tools --disallow-temp-dir -i $'Review yesterday\\\\'s PRs\\\\nthen write $HOME `notes`'"),
+    + (process.platform === 'linux'
+      ? "--allow-all-tools --disallow-temp-dir -i Review yesterday's PRs\nthen write $HOME `notes`"
+      : "--allow-all-tools --disallow-temp-dir -i $'Review yesterday\\\\'s PRs\\\\nthen write $HOME `notes`'")),
     launches().at(-1));
 
   // Following up in a session whose terminal is open sends it as a message instead.
@@ -227,7 +252,8 @@ async function main() {
   const opened = await request<Todo>(`/api/todos/${follow.id}/run`, 'POST');
   assert.equal(opened.outcome, 'opened', JSON.stringify(opened));
   assert.equal(launches().length, before + 1);
-  assert.match(launches().at(-1)!, /-i 'Continue the refactor'/);
+  assert.match(launches().at(-1)!,
+    process.platform === 'linux' ? /-i Continue the refactor/ : /-i 'Continue the refactor'/);
 
   // Sessions add to-dos for themselves through the agent API.
   const token = tokenFor(session.id);

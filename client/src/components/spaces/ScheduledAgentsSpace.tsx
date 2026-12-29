@@ -992,14 +992,14 @@ export function DeliverySettingsPanel({ settings, onSaved, embedded = false }: {
       <div>
         {!embedded && <h2 className="text-lg font-semibold">Delivery settings</h2>}
         <p className="text-sm text-canvas-muted">
-          Every message lands in the AI Space inbox. You can also get it as a Mac notification, in Teams, or by email.
-          Failed runs only go to the inbox and Mac notification.
+          Every message lands in the AI Space inbox. You can also get it as a desktop notification, in Teams, or by email.
+          Failed runs only go to the inbox and desktop notification.
         </p>
       </div>
       <div className="rounded-lg border border-canvas-border p-4 text-sm">
-        <div className="flex items-center gap-2 font-medium"><Bell size={14} /> Mac notification</div>
+        <div className="flex items-center gap-2 font-medium"><Bell size={14} /> Desktop notification</div>
         <p className="mt-1 text-xs text-canvas-muted">
-          {settings.desktopSupported ? 'Works out of the box. Turn it on per agent.' : 'Only available on macOS.'}
+          {settings.desktopSupported ? 'Works out of the box. Turn it on per agent.' : 'Only available on macOS and Linux.'}
         </p>
         {settings.desktopSupported && <TestButton channel="desktop" />}
       </div>

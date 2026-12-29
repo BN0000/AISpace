@@ -209,7 +209,7 @@ stay still.
 | Feature | What it is |
 |---|---|
 | Realtime notification toasts | Realtime notification toasts surface bounded status changes, deletions, and attention-needed events without covering the canvas permanently. They are dismissible and link back to the affected session. To silence one noisy session, use **Mute** on its status toast or the bell button on its card; the card then shows a yellow crossed-out bell, and the same button unmutes it. Muting only stops that session's status-change notifications (running, waiting, idle); errors, scheduled runs and to-dos still notify, and the choice is saved with the session. |
-| Notification center | The notification center stores recent updates with unread badges, clear controls, and direct navigation. It is backed by realtime updates over WebSocket/SSE snapshots guarded by the local security capability, and it supports Copilot App sync by reflecting app-side project/chat changes into AI Space state. Use **Show** at the top of the notification center to pick a level. The levels go Info → Success → Warning → Error, and a level shows itself and everything above it: *Everything*, *Success and up*, *Warnings and errors*, or *Errors only*. Notifications below the level are not shown or kept. The choice is saved in this browser. Mac notifications for to-dos are not affected. |
+| Notification center | The notification center stores recent updates with unread badges, clear controls, and direct navigation. It is backed by realtime updates over WebSocket/SSE snapshots guarded by the local security capability, and it supports Copilot App sync by reflecting app-side project/chat changes into AI Space state. Use **Show** at the top of the notification center to pick a level. The levels go Info → Success → Warning → Error, and a level shows itself and everything above it: *Everything*, *Success and up*, *Warnings and errors*, or *Errors only*. Notifications below the level are not shown or kept. The choice is saved in this browser. Desktop notifications for to-dos are not affected. |
 
 ### Agent flow
 
@@ -350,7 +350,9 @@ cd .. && npm run dev
 - **Backend API**: http://localhost:3001
 
 Requires the `copilot` CLI on your `PATH`. Native terminal launch supports
-Terminal.app on macOS and Windows Terminal on Windows.
+Terminal.app on macOS, Windows Terminal on Windows, and GNOME Terminal, Xfce
+Terminal, MATE Terminal, Konsole or xterm on Linux (desktop notifications use
+`notify-send`).
 
 ## Compatibility
 

@@ -32,6 +32,18 @@ fs.writeFileSync(path.join(bin, 'osascript'), [
   '',
 ].join('\n'));
 fs.chmodSync(path.join(bin, 'osascript'), 0o755);
+// On Linux the launch goes through a desktop terminal instead; record its
+// arguments the same way. It exits at once, like a window closed right away,
+// so reopening the card launches again. A copilot stub lets the launcher
+// resolve the CLI on PATH without running the real one.
+fs.writeFileSync(path.join(bin, 'gnome-terminal'), [
+  '#!/bin/sh',
+  `printf '%s\\n---\\n' "$*" >> ${JSON.stringify(terminalLog)}`,
+  '',
+].join('\n'));
+fs.chmodSync(path.join(bin, 'gnome-terminal'), 0o755);
+fs.writeFileSync(path.join(bin, 'copilot'), '#!/bin/sh\nexit 0\n');
+fs.chmodSync(path.join(bin, 'copilot'), 0o755);
 fs.writeFileSync(terminalLog, '');
 // Copilot's index of saved conversations, with the columns AI Space reads.
 {
@@ -64,6 +76,7 @@ async function start() {
       COPILOT_SESSION_STORE_PATH: storePath,
       CLI_MANAGER_GUI_HELPER: '0',
       CLI_MANAGER_GATEWAY_PORT: 'off',
+      TERMINAL: 'gnome-terminal',
       PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -108,7 +121,8 @@ async function request<T = Record<string, unknown>>(route: string, method = 'GET
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const linkOf = async (id: string) =>
   (await request<SessionWithAgents[]>('/api/sessions')).find((session) => session.id === id)?.copilot_session_id ?? null;
-const lastLaunch = () => fs.readFileSync(terminalLog, 'utf8').split('\n---\n').filter((script) => script.includes('do script')).at(-1) ?? '';
+const lastLaunch = () => fs.readFileSync(terminalLog, 'utf8').split('\n---\n')
+  .filter((script) => script.includes('do script') || script.includes('--session-id=') || script.includes('--resume=')).at(-1) ?? '';
 const saveInStore = (id: string, cwd: string) => {
   const store = new Database(storePath);
   const now = new Date().toISOString();
@@ -130,6 +144,13 @@ async function main() {
   assert.match(linked ?? '', UUID, 'the card is linked before its terminal opens');
   assert.notEqual(linked, flowChat);
   assert.ok(lastLaunch().includes(`copilot --session-id=${linked}`), lastLaunch());
+  if (process.platform === 'linux') {
+    // A real Linux terminal invocation: attached until close, in the
+    // session workspace, titled with the session name.
+    assert.ok(lastLaunch().includes('--wait'), lastLaunch());
+    assert.ok(lastLaunch().includes(`--working-directory=${path.join(workspaces, card.id)}`), lastLaunch());
+    assert.ok(lastLaunch().includes('--title=Flow worker'), lastLaunch());
+  }
 
   // More saved conversations in the folder wake AI Space's store watcher; the link holds.
   saveInStore(flowChat, path.join(workspaces, card.id));
