@@ -59,7 +59,7 @@ export interface SpaceFileSession extends Xy, CardStyle {
   permission_mode: string;
   no_ask_user: boolean;
   /** Which coding CLI runs it. Missing in older files, which means Copilot. */
-  cli?: 'copilot' | 'claude';
+  cli?: 'copilot' | 'claude' | 'codex';
   model: string | null;
   reasoning_effort: string | null;
   notifications_muted: boolean;
@@ -342,7 +342,7 @@ export async function exportSpace(tabId: string, options: ExportOptions = {}): P
       ...style(row),
       permission_mode: row.permission_mode,
       no_ask_user: row.no_ask_user === 1,
-      ...(row.cli === 'claude' ? { cli: 'claude' as const } : {}),
+      ...(row.cli === 'claude' || row.cli === 'codex' ? { cli: row.cli } : {}),
       model: row.model ?? null,
       reasoning_effort: row.reasoning_effort ?? null,
       notifications_muted: row.notifications_muted === 1,
@@ -622,7 +622,7 @@ export function readSpaceFile(value: unknown): { file: SpaceFile; notes: string[
       x: num(s.x), y: num(s.y), card_size: cardSize(s.card_size), card_color: cardColor(s.card_color),
       permission_mode: oneOf(s.permission_mode, PERMISSION_MODES, 'ask'),
       no_ask_user: s.no_ask_user === true,
-      ...(s.cli === 'claude' && kind === 'session' ? { cli: 'claude' as const } : {}),
+      ...((s.cli === 'claude' || s.cli === 'codex') && kind === 'session' ? { cli: s.cli } : {}),
       model: modelName(s.model),
       reasoning_effort: modelName(s.reasoning_effort),
       notifications_muted: s.notifications_muted === true,
@@ -1081,7 +1081,7 @@ export async function importSpace(
       insertSession.run(
         id, s.name, s.kind, randomUUID(), s.permission_mode, s.no_ask_user ? 1 : 0, s.model, s.reasoning_effort,
         s.notifications_muted ? 1 : 0, s.card_size, s.card_color, s.container ? ids.get(s.container) ?? null : null,
-        tabId, s.x, s.y, s.cli === 'claude' ? 'claude' : 'copilot',
+        tabId, s.x, s.y, s.cli === 'claude' || s.cli === 'codex' ? s.cli : 'copilot',
       );
       if (s.kind === 'document') {
         insertDocument.run(id, s.document ?? '', timestamp(), timestamp());

@@ -1133,6 +1133,7 @@ export function buildAgentFlowCopilotArgs(
   pluginDirs: readonly string[] = []
 ): string[] {
   if (session.kind === 'document') throw new Error('Markdown documents cannot run as agent-flow sessions');
+  if (session.cli === 'codex') throw new Error('Codex requires an interactive terminal.');
   if (session.cli === 'claude') throw new Error(CLAUDE_FLOW_UNSUPPORTED);
   if (session.copilot_app_managed === 1) {
     throw new Error(

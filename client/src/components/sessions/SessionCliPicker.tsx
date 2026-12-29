@@ -42,7 +42,7 @@ export default function SessionCliPicker({ session }: { session: Session }) {
             className="mt-1 w-full rounded-md border border-canvas-border bg-canvas-bg px-2 py-1.5 text-canvas-text focus:border-canvas-accent focus:outline-none disabled:opacity-50"
           >
             {SESSION_CLI_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value} disabled={option.value === 'claude' && !!session.machine_id}>
+              <option key={option.value} value={option.value} disabled={option.value !== 'copilot' && !!session.machine_id}>
                 {option.label}
               </option>
             ))}
@@ -50,7 +50,9 @@ export default function SessionCliPicker({ session }: { session: Session }) {
         </label>
       )}
       <p className="text-[10px] text-canvas-muted">
-        {lockReason ?? (current === 'claude'
+        {lockReason ?? (current === 'codex'
+          ? 'Use Open terminal on Linux to start or resume Codex with your ChatGPT login. Close it there when finished.'
+          : current === 'claude'
           ? 'Claude Code must be installed and signed in on this computer. It does not read messages in the background or run in flows yet.'
           : 'You can change this until the first conversation starts.')}
       </p>

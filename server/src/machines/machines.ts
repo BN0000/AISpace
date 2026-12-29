@@ -277,6 +277,7 @@ export function setSessionMachine(sessionId: string, machineId: string | null, p
   if (machineId !== null && !getMachine(machineId)) throw new MachineError('Machine not found.', 404);
   if (machineId !== null) {
     const row = getDb().prepare('SELECT permission_mode, cli FROM sessions WHERE id = ?').get(sessionId) as { permission_mode: string; cli: string } | undefined;
+    if (row?.cli === 'codex') throw new MachineError('Codex requires a local terminal.', 400);
     if (row?.cli === 'claude') throw new MachineError(CLAUDE_REMOTE_UNSUPPORTED, 400);
     if ((permissionMode ?? row?.permission_mode) === 'ask') throw new MachineError(REMOTE_NEEDS_UNATTENDED, 400);
   }

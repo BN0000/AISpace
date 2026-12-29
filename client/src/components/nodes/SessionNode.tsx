@@ -357,7 +357,7 @@ function SessionNode({ data, id }: NodeProps) {
         <div className="px-3 py-1 border-b border-canvas-border flex items-center gap-1.5">
           <div className={`w-2 h-2 rounded-full ${summary?.live ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500/40'}`} />
           <span className="text-[10px] text-emerald-400 font-medium">
-            {session.cli === 'claude' ? (summary?.live ? 'Claude live' : 'Claude linked') : (summary?.live ? 'Copilot live' : 'Copilot linked')}
+            {session.cli === 'codex' ? (summary?.live ? 'Codex live' : 'Codex linked') : session.cli === 'claude' ? (summary?.live ? 'Claude live' : 'Claude linked') : (summary?.live ? 'Copilot live' : 'Copilot linked')}
           </span>
           <span className="text-[10px] text-canvas-muted ml-auto">{session.copilot_session_id.slice(0, 8)}…</span>
         </div>
@@ -375,14 +375,14 @@ function SessionNode({ data, id }: NodeProps) {
         </div>
       )}
 
-      {session.cli === 'claude' && (
+      {(session.cli === 'claude' || session.cli === 'codex') && (
         <div
           data-testid="cli-badge"
           className="px-3 py-1 border-b border-canvas-border flex items-center gap-1.5"
-          title="This session runs Claude Code instead of GitHub Copilot CLI."
+          title={session.cli === 'codex' ? 'OpenAI Codex CLI' : 'Claude Code'}
         >
           <Terminal size={10} className="text-orange-300 shrink-0" />
-          <span className="text-[10px] font-medium text-orange-200">Claude Code</span>
+          <span className="text-[10px] font-medium text-orange-200">{session.cli === 'codex' ? 'OpenAI Codex CLI' : 'Claude Code'}</span>
         </div>
       )}
 
@@ -499,7 +499,7 @@ function SessionNode({ data, id }: NodeProps) {
 
       {/* Actions */}
       <div className="flex items-center gap-1 px-2 py-1.5">
-        {SHOW_COPILOT_APP_ACTION && session.copilot_session_id && session.cli !== 'claude' && (
+        {SHOW_COPILOT_APP_ACTION && session.copilot_session_id && (session.cli ?? 'copilot') === 'copilot' && (
           <IconButton
             onClick={handleOpenCopilot}
             className="p-1.5 rounded-md hover:bg-canvas-border text-emerald-400 hover:text-emerald-300 transition-colors"

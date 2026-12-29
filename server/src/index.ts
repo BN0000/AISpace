@@ -1,3 +1,5 @@
+import { spawn } from 'child_process';
+import { codexArgs, codexThread, linuxCodexCommand, linuxStart } from './cli/codex';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -669,6 +671,12 @@ async function waitForWindowsRuntimeIdentity(
 }
 
 async function stopManagedTerminal(session: SessionWithAgents): Promise<void> {
+  if (process.platform === 'linux' && session.cli === 'codex') {
+    if (session.terminal_process_started_at && linuxStart(session.terminal_process_id) === session.terminal_process_started_at) {
+      throw new Error('Exit Codex in its terminal before closing this session.');
+    }
+    return;
+  }
   if (process.platform === 'darwin') {
     const windowId = session.terminal_window_id;
     if (windowId === null) {
@@ -812,8 +820,9 @@ app.post('/api/sessions', (req, res) => {
     return res.status(400).json({ error: 'name must be a non-empty string' });
   }
   if (cli !== undefined && !isSessionCli(cli)) {
-    return res.status(400).json({ error: 'cli must be "copilot" or "claude"' });
+    return res.status(400).json({ error: 'cli must be "copilot", "codex" or "claude"' });
   }
+  if (cli === 'codex' && typeof machine_id === 'string') return res.status(400).json({ error: 'Codex requires a local terminal.' });
   if (cli === 'claude' && typeof machine_id === 'string') {
     return res.status(400).json({ error: CLAUDE_REMOTE_UNSUPPORTED });
   }
@@ -1118,7 +1127,7 @@ app.patch('/api/sessions/:id', (req, res) => {
   }
 
   if (req.body.cli !== undefined) {
-    if (!isSessionCli(req.body.cli)) return res.status(400).json({ error: 'cli must be "copilot" or "claude"' });
+    if (!isSessionCli(req.body.cli)) return res.status(400).json({ error: 'cli must be "copilot", "codex" or "claude"' });
     if (req.body.cli !== sessionCli(previous)) {
       if (previous.kind === 'document' || previous.copilot_app_managed === 1) {
         return res.status(409).json({ error: 'This node does not run a CLI you can change.' });
@@ -1129,6 +1138,7 @@ app.patch('/api/sessions/:id', (req, res) => {
         return res.status(409).json({ error: 'Close this session\'s terminal before changing its CLI.' });
       }
       const machine = req.body.machine_id === undefined ? previous.machine_id : req.body.machine_id;
+      if (req.body.cli === 'codex' && machine) return res.status(400).json({ error: 'Codex requires a local terminal.' });
       if (req.body.cli === 'claude' && machine) return res.status(400).json({ error: CLAUDE_REMOTE_UNSUPPORTED });
       // An id Claude never used must not carry over to the other CLI.
       if (previous.copilot_session_id) req.body.copilot_session_id = null;
@@ -1161,6 +1171,7 @@ app.patch('/api/sessions/:id', (req, res) => {
     }
     if (machineId !== (previous.machine_id ?? null)) {
       if (previous.kind === 'document') return res.status(400).json({ error: 'Documents do not run on machines' });
+      if (machineId && (req.body.cli ?? sessionCli(previous)) === 'codex') return res.status(400).json({ error: 'Codex requires a local terminal.' });
       if (machineId && (req.body.cli ?? sessionCli(previous)) === 'claude') {
         return res.status(400).json({ error: CLAUDE_REMOTE_UNSUPPORTED });
       }
@@ -4129,6 +4140,11 @@ function openSessionTerminal(sessionId: string, rawPrompt: unknown, res: any) {
   const typedPrompt = readFirstPrompt(rawPrompt, res);
   if (typedPrompt === false) return;
   // Only used when a new terminal starts; a focused one ignores it.
+  if (sessionCli(session) === 'codex') {
+    if (process.platform !== 'linux') return res.status(501).json({ error: 'Codex requires a local Linux terminal.' });
+    if (session.copilot_app_managed || session.machine_id) return res.status(409).json({ error: 'Codex requires a local session.' });
+    return openLinuxCodex(session, typedPrompt, res);
+  }
   const firstPrompt = withListenerStart(session.id, typedPrompt);
 
   if (process.platform === 'win32') {
@@ -4223,8 +4239,8 @@ app.post('/api/sessions/:id/open-copilot', async (req, res, next) => {
   try {
     const session = getSession(req.params.id);
     if (!session) return res.status(404).json({ error: 'Session not found' });
-    if (sessionCli(session) === 'claude') {
-      return res.status(409).json({ error: 'This session runs Claude Code. Open it with Open terminal instead.' });
+    if (sessionCli(session) !== 'copilot') {
+      return res.status(409).json({ error: 'This session uses a different CLI. Open it with Open terminal instead.' });
     }
     if (!session.copilot_session_id) {
       return res.status(409).json({
@@ -4255,6 +4271,7 @@ function openTerminalOnMachine(session: SessionWithAgents, rawPrompt: unknown, r
   if (session.copilot_app_managed === 1) {
     return res.status(409).json({ error: 'Copilot App sessions are not managed terminal sessions' });
   }
+  if (sessionCli(session) === 'codex') return res.status(409).json({ error: 'Codex requires a local terminal.' });
   if (sessionCli(session) === 'claude') {
     return res.status(409).json({ error: CLAUDE_REMOTE_UNSUPPORTED });
   }
@@ -4304,6 +4321,86 @@ function openTerminalOnMachine(session: SessionWithAgents, rawPrompt: unknown, r
       });
     },
   );
+}
+
+// After a server restart the terminal may outlive its original child-process handle.
+if (process.platform === 'linux') {
+  const recovered = db.prepare(`SELECT id, terminal_launch_generation AS generation,
+    terminal_process_id AS pid, terminal_process_started_at AS stamp
+    FROM sessions WHERE cli = 'codex' AND terminal_runtime_state != 'inactive'`).all() as {
+      id: string; generation: number; pid: number | null; stamp: string | null;
+    }[];
+  for (const row of recovered) {
+    const check = () => {
+      if (row.stamp && linuxStart(row.pid) === row.stamp) return;
+      clearInterval(timer);
+      const closed = markSessionTerminalClosed(row.id, row.generation);
+      if (closed) broadcast({ type: 'session:updated', session: closed });
+    };
+    const timer = setInterval(check, 3000);
+    timer.unref();
+    check();
+  }
+}
+
+function openLinuxCodex(session: SessionWithAgents, prompt: string | null, res: any) {
+  const id = session.id;
+  if (hasManagedTerminalRuntime(session) && session.terminal_process_started_at &&
+      linuxStart(session.terminal_process_id) === session.terminal_process_started_at) {
+    return res.status(409).json({ error: 'Codex is already open. Switch to its terminal.' });
+  }
+  syncWorkspace(id);
+  const cwd = getWorkspaceDir(id);
+  let command;
+  try {
+    const thread = codexThread(cwd, session.copilot_session_id);
+    if (thread && !session.copilot_session_id) linkTerminalConversation(id, thread);
+    command = linuxCodexCommand(cwd, codexArgs(thread, session.permission_mode, sessionAllowedDirs(session), prompt));
+  } catch (error) {
+    return res.status(409).json({ error: (error as Error).message });
+  }
+  const started = markSessionTerminalStarted(id);
+  if (!started) return res.status(404).json({ error: 'Session not found' });
+  const generation = started.terminal_launch_generation;
+  const env = { ...process.env };
+  delete env.OPENAI_API_KEY;
+  delete env.CODEX_API_KEY;
+  delete env.CODEX_THREAD_ID;
+  const child = spawn(command.file, command.args, { cwd, env, stdio: 'ignore' });
+  const bind = () => {
+    const current = getSession(id);
+    if (!current || current.terminal_launch_generation !== generation || current.copilot_session_id || current.cli !== 'codex') return;
+    try {
+      const thread = codexThread(cwd, null);
+      if (thread) linkTerminalConversation(id, thread);
+    } catch (error) { console.warn('[codex] Thread discovery failed:', error); }
+  };
+  const timer = setInterval(bind, 3000);
+  // A terminal client can spawn successfully and then fail to reach the desktop.
+  const opened = setTimeout(() => {
+    if (!res.headersSent) res.json({ ok: true, action: 'opened' });
+  }, 250);
+  child.once('spawn', () => {
+    const stamp = linuxStart(child.pid ?? null);
+    if (child.pid && stamp) recordSessionTerminalProcess(id, generation, { processId: child.pid, startedAt: stamp });
+    const updated = markSessionTerminalObserved(id, generation, 'waiting');
+    if (updated) broadcast({ type: 'session:updated', session: updated });
+  });
+  child.once('error', error => {
+    if (!res.headersSent) res.status(500).json({ error: error.message });
+  });
+  child.once('close', code => {
+    clearTimeout(opened);
+    clearInterval(timer);
+    if (!res.headersSent) {
+      if (code === 0) res.json({ ok: true, action: 'opened' });
+      else res.status(500).json({ error: 'Could not launch Codex. Check your Linux desktop and terminal application.' });
+    }
+    bind();
+    if (code) console.warn('[codex] Terminal exited with code', code);
+    const closed = markSessionTerminalClosed(id, generation);
+    if (closed) broadcast({ type: 'session:updated', session: closed });
+  });
 }
 
 function spawnNewTerminal(sessionId: string, sessionName: string, res: any, firstPrompt?: string | null) {
@@ -4587,7 +4684,7 @@ app.get('/api/sessions/:id/chat', async (req, res, next) => {
     const selected = session.copilot_session_id;
     const conversation = !selected
       ? { status: 'empty' as const, reason: null, messages: [], earlier: false }
-      : sessionCli(session) === 'claude'
+      : sessionCli(session) !== 'copilot'
         ? { status: 'unavailable' as const, reason: 'Chat history is shown for Copilot sessions only.', messages: [], earlier: false }
         : await readChatMessages(selected);
     const turn = latestChatTurn(session.id);
@@ -4998,7 +5095,7 @@ async function nudgeMacTerminal(session: SessionWithAgents, text: string): Promi
 /** A chat prompt goes into the session's open local terminal when AI Space can type there. */
 function chatGoesToTerminal(session: SessionWithAgents): boolean {
   return process.platform === 'darwin' && terminalWindows.has(session.id)
-    && sessionCli(session) !== 'claude' && session.copilot_app_managed !== 1;
+    && sessionCli(session) === 'copilot' && session.copilot_app_managed !== 1;
 }
 
 function chatRoute(session: SessionWithAgents): { route: 'background' | 'terminal' | 'blocked'; blocker: string | null } {
@@ -5428,7 +5525,7 @@ function syncAgentIdentities(): void {
 }
 
 function autoBindCopilotSession(session: SessionWithAgents): string | null {
-  if (session.kind === 'document' || session.scheduled_agent_id || sessionCli(session) === 'claude') return null;
+  if (session.kind === 'document' || session.scheduled_agent_id || sessionCli(session) !== 'copilot') return null;
   const found = findCopilotSessionIdByCwd(getWorkspaceDir(session.id));
   if (!found || found === session.copilot_session_id) return null;
 

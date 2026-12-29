@@ -1,4 +1,4 @@
-export type SessionCli = 'copilot' | 'claude';
+export type SessionCli = 'copilot' | 'claude' | 'codex';
 
 export type SessionStatus = 'idle' | 'running' | 'waiting';
 

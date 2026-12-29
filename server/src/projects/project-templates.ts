@@ -22,7 +22,7 @@ interface SnapshotSession {
   permission_mode: PermissionMode;
   no_ask_user: number;
   /** Missing in templates saved before Claude Code support (means Copilot). */
-  cli?: 'copilot' | 'claude';
+  cli?: 'copilot' | 'claude' | 'codex';
   position_x: number;
   position_y: number;
   container_key: string | null;
@@ -289,7 +289,7 @@ function captureProject(tabId: string): { sourceTabName: string; snapshot: Proje
       shell: session.shell,
       permission_mode: session.permission_mode,
       no_ask_user: session.no_ask_user,
-      ...(session.cli === 'claude' ? { cli: 'claude' as const } : {}),
+      ...(session.cli === 'claude' || session.cli === 'codex' ? { cli: session.cli } : {}),
       position_x: session.position_x,
       position_y: session.position_y,
       container_key: session.container_id ? containerKeys.get(session.container_id) ?? null : null,
@@ -450,7 +450,7 @@ function instantiateProject(name: string, snapshot: ProjectSnapshot): ProjectClo
       id, session.name, session.shell, uuid(), session.permission_mode, session.no_ask_user,
       session.container_key ? containerIds[session.container_key] ?? null : null,
       tabId, session.position_x, session.position_y,
-      session.cli === 'claude' ? 'claude' : 'copilot'
+      session.cli === 'claude' || session.cli === 'codex' ? session.cli : 'copilot'
     );
     if (session.document !== undefined) {
       if (typeof session.document !== 'string' || Buffer.byteLength(session.document, 'utf8') > 64 * 1024) {

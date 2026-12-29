@@ -110,7 +110,7 @@ async function main() {
   assert.equal(getSession(claude.id).cli, 'claude');
   const fork = forkSession(claude.id);
   assert.equal(getSession(fork.id ?? fork.session?.id).cli, 'claude');
-  assert.throws(() => getDb().prepare("UPDATE sessions SET cli = 'codex' WHERE id = ?").run(copilot.id), /CHECK/);
+  assert.throws(() => getDb().prepare("UPDATE sessions SET cli = 'unknown' WHERE id = ?").run(copilot.id), /CHECK/);
 
   // Claude reads CLAUDE.md and .claude/; Copilot sessions do not get them.
   const agents = [{ name: 'Coder', description: 'Writes "code"', role: 'primary', persona: 'You write code.' }];

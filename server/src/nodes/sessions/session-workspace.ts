@@ -92,7 +92,7 @@ export interface WorkspaceContext {
   /** Switched-on injectors: the space's first, then the session's own. */
   injectors?: WorkspaceInjector[];
   /** The coding CLI this session runs; Claude Code reads CLAUDE.md and .claude/. */
-  cli?: 'copilot' | 'claude';
+  cli?: 'copilot' | 'claude' | 'codex';
 }
 
 export interface WorkspaceTeam {

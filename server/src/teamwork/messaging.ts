@@ -592,6 +592,7 @@ export function wakeBlocker(session: SessionWithAgents): string | null {
     const busy = hooks?.conversationBusy?.(session.copilot_session_id);
     if (busy) return busy;
   }
+  if (session.cli === 'codex') return 'Use the local Codex terminal for messages.';
   if (session.cli === 'claude') return CLAUDE_BACKGROUND_UNSUPPORTED;
   return null;
 }
@@ -679,6 +680,7 @@ const UNSUPPORTED_EFFORT = /does not support reasoning effort|Reasoning effort "
 
 export function buildWakeArgs(session: SessionWithAgents, prompt: string, copilotSessionId: string): string[] {
   if (session.copilot_app_managed === 1) throw new Error('Copilot app sessions cannot be woken by AI Space.');
+  if (session.cli === 'codex') throw new Error('Codex requires an interactive terminal.');
   if (session.cli === 'claude') throw new Error(CLAUDE_BACKGROUND_UNSUPPORTED);
   const agentSlug = getPrimaryAgentSlug(session.agents.map((agent) => ({
     name: agent.agent_name,
@@ -859,6 +861,7 @@ export function chatBlocker(session: SessionWithAgents): string | null {
   if (session.kind === 'document') return 'Documents cannot chat.';
   if (session.scheduled_agent_id) return 'This is a scheduled agent’s identity; run the agent instead.';
   if (session.copilot_app_managed === 1) return 'Managed by the Copilot app; chat with it there.';
+  if (session.cli === 'codex') return 'Use the local Codex terminal for messages.';
   if (session.cli === 'claude') return CLAUDE_BACKGROUND_UNSUPPORTED;
   const running = runningDeliveryFor(session.id);
   if (running) return running.kind === 'chat' ? 'Still answering your last prompt.' : 'Reading its messages now; send when it finishes.';
@@ -1000,7 +1003,7 @@ const nudged = new Map<string, { ids: Set<string>; at: number }>();
 const nudging = new Set<string>();
 
 function canNudge(session: SessionWithAgents): boolean {
-  return session.kind !== 'document' && !session.scheduled_agent_id && session.cli !== 'claude'
+  return session.kind !== 'document' && !session.scheduled_agent_id && (session.cli ?? 'copilot') === 'copilot'
     && hasManagedTerminalRuntime(session) && !hasRemoteTerminal(session.id);
 }
 

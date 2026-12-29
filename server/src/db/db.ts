@@ -73,7 +73,7 @@ function initSchema() {
       name TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'idle' CHECK(status IN ('idle', 'running', 'waiting')),
       shell TEXT NOT NULL DEFAULT '/bin/zsh',
-      cli TEXT NOT NULL DEFAULT 'copilot' CHECK(cli IN ('copilot', 'claude')),
+      cli TEXT NOT NULL DEFAULT 'copilot' CHECK(cli IN ('copilot', 'claude', 'codex')),
       copilot_session_id TEXT,
       copilot_workspace_id TEXT,
       copilot_app_managed INTEGER NOT NULL DEFAULT 0,
@@ -1141,6 +1141,23 @@ function migrateTodoStatus() {
  * backfills agent tokens, and drops the never-written session_history table.
  */
 function migrate() {
+  // Keep the installed schema (including columns added by earlier migrations).
+  const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='sessions'").get() as { sql: string };
+  const oldCheck = "CHECK(cli IN ('copilot', 'claude'))";
+  if (schema.sql.includes(oldCheck)) {
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => {
+        const objects = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name='sessions' AND type IN ('index','trigger') AND sql IS NOT NULL").all() as { sql: string }[];
+        db.exec(schema.sql.replace(/^CREATE TABLE "?sessions"?/i, 'CREATE TABLE sessions_codex')
+          .replace(oldCheck, "CHECK(cli IN ('copilot', 'claude', 'codex'))"));
+        db.exec('INSERT INTO sessions_codex SELECT * FROM sessions; DROP TABLE sessions; ALTER TABLE sessions_codex RENAME TO sessions');
+        for (const object of objects) db.exec(object.sql);
+        if ((db.pragma('foreign_key_check') as unknown[]).length) throw new Error('Session migration would break saved references');
+      })();
+    } finally { db.pragma('foreign_keys = ON'); }
+  }
+
   const sourceColumns = db.prepare('PRAGMA table_info(session_reviews)').all() as { name: string; notnull: number }[];
   if (!sourceColumns.some((column) => column.name === 'source_kind')) {
     db.exec("ALTER TABLE session_reviews ADD COLUMN source_kind TEXT NOT NULL DEFAULT 'answer' CHECK(source_kind IN ('answer', 'document'))");
@@ -1288,7 +1305,7 @@ function migrate() {
     notifications_muted: 'INTEGER NOT NULL DEFAULT 0 CHECK(notifications_muted IN (0, 1))',
     card_size: 'TEXT',
     card_color: 'TEXT',
-    cli: "TEXT NOT NULL DEFAULT 'copilot' CHECK(cli IN ('copilot', 'claude'))",
+    cli: "TEXT NOT NULL DEFAULT 'copilot' CHECK(cli IN ('copilot', 'claude', 'codex'))",
     // Set on the hidden session that gives a space's scheduled agent its links and token.
     scheduled_agent_id: 'TEXT',
   };

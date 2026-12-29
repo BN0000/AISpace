@@ -141,13 +141,13 @@ export default function CreateSessionDialog({
             <legend className="flex items-center gap-1.5 text-xs font-medium text-canvas-text">
               <Terminal size={12} className="text-canvas-accent" /> CLI
             </legend>
-            <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="CLI">
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="CLI">
               {SESSION_CLI_OPTIONS.map((option) => {
-                const unavailable = option.value === 'claude' && !!machineId;
+                const unavailable = option.value !== 'copilot' && !!machineId;
                 return (
                   <label
                     key={option.value}
-                    title={unavailable ? 'Claude Code runs on this computer only for now.' : undefined}
+                    title={unavailable ? option.label + ' runs on this computer only.' : undefined}
                     className={`rounded-lg border p-3 transition-colors ${
                       unavailable ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
                     } ${
@@ -195,7 +195,7 @@ export default function CreateSessionDialog({
                 >
                   <option value="">This computer</option>
                   {machines.map((machine) => (
-                    <option key={machine.id} value={machine.id} disabled={cli === 'claude'}>
+                    <option key={machine.id} value={machine.id} disabled={cli !== 'copilot'}>
                       {machine.name} · {machine.online ? 'online' : 'offline'}{machine.info.platform ? ` · ${platformLabel(machine.info.platform)}` : ''}
                     </option>
                   ))}

@@ -64,7 +64,7 @@ export interface Session {
   updated_at: string;
 }
 
-export const SESSION_CLIS = ['copilot', 'claude'] as const;
+export const SESSION_CLIS = ['copilot', 'claude', 'codex'] as const;
 export type SessionCli = typeof SESSION_CLIS[number];
 
 export function isSessionCli(value: unknown): value is SessionCli {
@@ -72,7 +72,7 @@ export function isSessionCli(value: unknown): value is SessionCli {
 }
 
 export function sessionCli(session: Pick<Session, 'cli'> | null | undefined): SessionCli {
-  return session?.cli === 'claude' ? 'claude' : 'copilot';
+  return isSessionCli(session?.cli) ? session.cli : 'copilot';
 }
 
 /**
